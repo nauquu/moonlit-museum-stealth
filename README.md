@@ -1,5 +1,7 @@
 # Moonlit Museum — a tiny stealth heist
 
+[![make.fun](https://make.fun/badge/best-stealth-game-20261216-1200.svg)](https://make.fun/bounty/best-stealth-game-20261216-1200) [![rank](https://make.fun/badge/best-stealth-game-20261216-1200/nauquu/moonlit-museum-stealth/rank.svg)](https://make.fun/bounty/best-stealth-game-20261216-1200) [![reward](https://make.fun/badge/best-stealth-game-20261216-1200/nauquu/moonlit-museum-stealth/reward.svg)](https://make.fun/bounty/best-stealth-game-20261216-1200)
+
 Slip through three moonlit museum halls, lift the Star Sapphire, and reach
 the garden door unseen.
 
