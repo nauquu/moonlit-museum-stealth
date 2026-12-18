@@ -49,6 +49,7 @@ const LEVELS = [
       { path: [[820,470],[640,470],[640,540],[820,540]], speed: 46 },
     ],
     paintings: [[90,34],[300,34],[520,34],[740,34],[40,220],[40,420]],
+    lasers: [[790,176,922,176]], fuse: [700,548],
   },
   {
     name: 'The Sculpture Wing', sub: 'Three flashlights. One sapphire. Soft shoes.',
@@ -62,6 +63,7 @@ const LEVELS = [
       { path: [[420,250],[560,250],[560,400],[420,400]], speed: 48 },
     ],
     paintings: [[200,34],[460,34],[720,34],[40,300],[890,300]],
+    lasers: [[392,252,568,252],[392,392,568,392]], fuse: [112,150],
   },
   {
     name: 'The Vault Gallery', sub: 'The last hall. Every cone is a question.',
@@ -77,6 +79,7 @@ const LEVELS = [
       { path: [[760,540],[760,430],[860,430]], speed: 50 },
     ],
     paintings: [[120,34],[380,34],[640,34],[850,34],[40,180],[890,180]],
+    lasers: [[384,186,576,186]], fuse: [858,548],
   },
 ];
 
@@ -84,6 +87,8 @@ const LEVELS = [
 let mode = 'title'; // title | play | caught | levelclear | win
 let levelIdx = 0, L = null;
 let player, guards, pebbles, particles, ripples, detection, hasGem, timeLeft, elapsed, msg, msgT;
+let lasersOn = true, playerHidden = true, nearFuse = false;
+let stats = { pebbles: 0, peakSeen: 0, totalTime: 0, disarmed: 0 };
 const lightCv = document.createElement('canvas'); lightCv.width = W; lightCv.height = H;
 const lctx = lightCv.getContext('2d');
 let keys = {}, mouse = { x: W / 2, y: H / 2 };
@@ -95,23 +100,56 @@ function loadLevel(i) {
   guards = L.guards.map(g => ({
     x: g.path[0][0], y: g.path[0][1], r: 14, path: g.path, wp: 1, speed: g.speed,
     angle: 0, state: 'patrol', tx: 0, ty: 0, wait: 0, alert: 0,
+    lastKnownX: null, lastKnownY: null, lastKnownT: 0,
   }));
   pebbles = []; particles = []; ripples = []; detection = 0; hasGem = false;
+  lasersOn = true; playerHidden = true; nearFuse = false;
   timeLeft = 150; elapsed = 0; msg = L.sub; msgT = 5;
 }
 loadLevel(0);
 if (SHOT === 'start') { loadLevel(1); mode = 'title'; poseForShot(); }
-if (SHOT === 'play') { loadLevel(1); mode = 'play'; poseForShot(); }
-if (SHOT === 'end') { loadLevel(2); mode = 'win'; hasGem = true; poseForShot(); }
+if (SHOT === 'play' || SHOT === 'setup') { loadLevel(1); mode = 'play'; poseForShot('setup'); }
+if (SHOT === 'climax') { loadLevel(1); mode = 'play'; poseForShot('climax'); }
+if (SHOT === 'fuse') { loadLevel(1); mode = 'play'; poseForShot('fuse'); }
+if (SHOT === 'end') { loadLevel(2); mode = 'win'; hasGem = true; poseForShot('end'); }
 
-function poseForShot() {
-  // Staged hero composition: thief, sapphire and three flashlight cones form
-  // a tense triangle; detection sits at ~70% and a pebble is mid-flight.
+function poseForShot(kind) {
+  // Staged compositions telling one story: Setup (hidden, lasers armed,
+  // pebble clatter pulling a guard) -> Climax (sapphire lifted, lasers
+  // disarmed, guards alerted, exit arrow) -> Fuse (at the fuse box) ->
+  // Payoff (perfect heist panel with run stats).
   player.x = 446; player.y = 398; player.angle = -0.85; player.sneak = true;
   const poses = [[292, 266, 0.55, 0.68], [668, 168, 2.55, 0.34], [486, 478, -1.57, 0.12], [760, 430, 3.0, 0]];
   guards.forEach((g, i) => { const q = poses[i % poses.length];
     g.x = q[0]; g.y = q[1]; g.angle = q[2]; g.alert = q[3]; });
   detection = 0.70; timeLeft = 47; msg = 'Three flashlights. One sapphire. Soft shoes.'; msgT = 9;
+  stats = { pebbles: 4, peakSeen: 0.70, totalTime: 214, disarmed: 2 };
+  if (kind === 'setup') {
+    player.x = 352; player.y = 372; player.angle = -0.5; player.sneak = true;
+    playerHidden = true; detection = 0.08; timeLeft = 96; lasersOn = true; hasGem = false;
+    guards[0].x = 252; guards[0].y = 392; guards[0].angle = 2.35; guards[0].alert = 0.42;
+    guards[0].state = 'investigate';
+    guards[0].lastKnownX = 238; guards[0].lastKnownY = 512; guards[0].lastKnownT = 3;
+    guards[1].alert = 0.1; guards[2].alert = 0.25;
+    msg = 'Hidden. The pebble clatter pulls the guard away.'; msgT = 9;
+  }
+  if (kind === 'climax') {
+    hasGem = true; lasersOn = false; playerHidden = false;
+    player.x = 618; player.y = 472; player.angle = 0.45; player.sneak = false;
+    detection = 0.62; timeLeft = 38;
+    guards[0].alert = 0.95; guards[1].alert = 0.8; guards[2].alert = 0.66;
+    guards[2].x = 500; guards[2].y = 478; guards[2].angle = -0.9;
+    guards[2].lastKnownX = 512; guards[2].lastKnownY = 404; guards[2].lastKnownT = 2.4;
+    msg = 'Sapphire lifted — lasers disarmed. Run for the garden door!'; msgT = 9;
+  }
+  if (kind === 'fuse') {
+    player.x = 152; player.y = 172; player.angle = -2.35; player.sneak = true;
+    playerHidden = true; detection = 0.05; timeLeft = 112; lasersOn = false; hasGem = false;
+    nearFuse = true;
+    guards[0].x = 120; guards[0].y = 360; guards[0].angle = 1.35; guards[0].alert = 0.3;
+    guards[0].lastKnownX = 150; guards[0].lastKnownY = 470; guards[0].lastKnownT = 2;
+    msg = 'Fuse box cut — the laser tripwires go dark.'; msgT = 9;
+  }
   pebbles = [{ x0: 446, y0: 398, x1: 640, y1: 520, x: 548, y: 462, t: 0.52, flying: true, ring: 0 },
              { x: 238, y: 512, flying: false, ring: 0.35 }];
   ripples = [{ x: 238, y: 512, r: 26, a: 0.75 }, { x: 446, y: 398, r: 18, a: 0.4 }];
@@ -163,13 +201,21 @@ function collide(e) {
     } else if (d2 <= 0.0001) { e.y = r[1] - e.r; }
   }
 }
+function segmentsCross(ax, ay, bx, by, cx, cy, dx, dy) {
+  const d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+  if (Math.abs(d) < 1e-9) return false;
+  const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d;
+  const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d;
+  return t > 0 && t < 1 && u > 0 && u < 1;
+}
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
 
 // ---------- update ----------
 function update(dt) {
   if (mode !== 'play') { updateParticles(dt); return; }
-  elapsed += dt; timeLeft -= dt; msgT -= dt;
+  elapsed += dt; stats.totalTime += dt; timeLeft -= dt; msgT -= dt;
+  const prevX = player.x, prevY = player.y;
   if (timeLeft <= 0) { mode = 'caught'; sfx.alarm(); msg = 'Dawn broke over the museum.'; return; }
 
   // player movement (WASD / arrows, Shift = sneak)
@@ -185,6 +231,24 @@ function update(dt) {
     stepT -= dt;
     if (stepT <= 0) { stepT = player.sneak ? 0.42 : 0.26;
       if (!player.sneak) { sfx.step(); ripples.push({ x: player.x, y: player.y, r: 6, a: 0.55 }); } }
+  }
+
+  // laser tripwires: crossing an armed beam spikes detection and turns heads
+  if (lasersOn && (player.x !== prevX || player.y !== prevY)) {
+    for (const b of L.lasers) {
+      if (segmentsCross(prevX, prevY, player.x, player.y, b[0], b[1], b[2], b[3])) {
+        detection = Math.min(1, detection + 0.34); sfx.alarm();
+        msg = 'Laser tripwire! Every head turns.'; msgT = 3;
+        for (const g of guards) { g.state = 'investigate'; g.tx = player.x; g.ty = player.y; g.wait = 0;
+          g.lastKnownX = player.x; g.lastKnownY = player.y; g.lastKnownT = 4; }
+      }
+    }
+  }
+  // fuse box: press E beside it to cut power to the tripwires
+  nearFuse = Math.hypot(player.x - L.fuse[0], player.y - L.fuse[1]) < 46;
+  if (nearFuse && lasersOn && keys.e) {
+    lasersOn = false; stats.disarmed++; sfx.door(); burst(L.fuse[0], L.fuse[1], '#f5d97a');
+    msg = 'Fuse cut — laser tripwires disarmed.'; msgT = 4;
   }
 
   // guards
@@ -215,10 +279,14 @@ function update(dt) {
       g.angle += Math.max(-3 * dt, Math.min(3 * dt, angDiff(Math.atan2(player.y - g.y, player.x - g.x), g.angle)));
     }
     g.alert = Math.max(0, Math.min(1, g.alert + (visible ? dt * (1.6 - d / range) : -dt * 0.55)));
-    if (visible) seen = Math.max(seen, g.alert);
+    if (visible) { seen = Math.max(seen, g.alert);
+      g.lastKnownX = player.x; g.lastKnownY = player.y; g.lastKnownT = 4; }
+    else if (g.lastKnownT > 0) g.lastKnownT -= dt;
     if (d < 30) { detection = 1; }
   }
+  playerHidden = seen === 0;
   detection = Math.max(0, Math.min(1, detection + (seen > 0 ? dt * 0.85 * seen + dt * 0.25 : -dt * 0.5)));
+  stats.peakSeen = Math.max(stats.peakSeen, detection);
   if (detection > 0.68) shake = Math.max(shake, (detection - 0.68) * 14);
   if (detection >= 1) { mode = 'caught'; shake = 12; sfx.alarm(); return; }
 
@@ -360,6 +428,77 @@ function conePath(g, range, c) {
   }
   c.closePath();
 }
+function drawLasersAndFuse(t) {
+  const [fx, fy] = L.fuse;
+  // power wire from the fuse box to every laser emitter: the causal link
+  ctx.strokeStyle = lasersOn ? 'rgba(245,180,80,0.75)' : 'rgba(120,130,160,0.4)';
+  ctx.lineWidth = 2; ctx.setLineDash([6, 5]);
+  for (const b of L.lasers) {
+    ctx.beginPath(); ctx.moveTo(fx, fy);
+    ctx.lineTo(b[0], fy); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (const b of L.lasers) {
+    for (const [ex, ey] of [[b[0], b[1]], [b[2], b[3]]]) {
+      ctx.fillStyle = '#39406e'; roundRect(ex - 7, ey - 7, 14, 14, 3); ctx.fill();
+      ctx.fillStyle = lasersOn ? '#ff5a46' : '#5a6488';
+      ctx.beginPath(); ctx.arc(ex, ey, 3.6, 0, 7); ctx.fill();
+    }
+    if (lasersOn) {
+      const pulse = 0.65 + Math.sin(t * 9) * 0.35;
+      ctx.strokeStyle = `rgba(255,60,45,${0.35 * pulse})`; ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.lineTo(b[2], b[3]); ctx.stroke();
+      ctx.strokeStyle = `rgba(255,120,100,${0.95 * pulse})`; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.lineTo(b[2], b[3]); ctx.stroke();
+    } else {
+      ctx.strokeStyle = 'rgba(150,160,190,0.28)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 7]);
+      ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.lineTo(b[2], b[3]); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+  // fuse box with a lightning badge
+  ctx.fillStyle = '#2c3a6e'; roundRect(fx - 17, fy - 21, 34, 42, 5); ctx.fill();
+  ctx.strokeStyle = lasersOn ? '#f5b450' : '#7fd4a8'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.fillStyle = lasersOn ? '#ffd97a' : '#7fd4a8';
+  ctx.beginPath();
+  ctx.moveTo(fx + 3, fy - 14); ctx.lineTo(fx - 6, fy + 2); ctx.lineTo(fx - 1, fy + 2);
+  ctx.lineTo(fx - 3, fy + 14); ctx.lineTo(fx + 7, fy - 3); ctx.lineTo(fx + 1, fy - 3);
+  ctx.closePath(); ctx.fill();
+  ctx.font = 'bold 11px Georgia'; ctx.textAlign = 'center';
+  ctx.fillStyle = lasersOn ? '#ffd97a' : '#7fd4a8';
+  ctx.fillText(lasersOn ? 'FUSE · LASERS ARMED' : 'FUSE CUT · DISARMED', fx, fy + 36);
+  if (nearFuse && lasersOn && mode === 'play') {
+    ctx.fillStyle = 'rgba(10,14,34,0.85)'; roundRect(fx - 78, fy - 58, 156, 26, 8); ctx.fill();
+    ctx.fillStyle = '#f5d97a'; ctx.font = 'bold 13px Georgia';
+    ctx.fillText('Press E — cut the fuse', fx, fy - 41);
+  }
+}
+function drawLastKnownMarkers() {
+  for (const g of guards) {
+    if (g.lastKnownX == null || g.lastKnownT <= 0 || g.alert < 0.15) continue;
+    const a = Math.min(0.85, g.lastKnownT / 3);
+    ctx.strokeStyle = `rgba(255,180,80,${a})`; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(g.x, g.y); ctx.lineTo(g.lastKnownX, g.lastKnownY); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(g.lastKnownX, g.lastKnownY, 13, 0, 7); ctx.stroke();
+    ctx.fillStyle = `rgba(255,180,80,${a})`; ctx.font = 'bold 12px Georgia'; ctx.textAlign = 'center';
+    ctx.fillText('last seen?', g.lastKnownX, g.lastKnownY - 18);
+  }
+}
+function drawObjectiveArrow(t) {
+  if (mode !== 'play') return;
+  const target = hasGem ? L.exit : L.gem;
+  const a = Math.atan2(target[1] - player.y, target[0] - player.x);
+  const bob = Math.sin(t * 4) * 3;
+  const x = player.x + Math.cos(a) * (34 + bob), y = player.y + Math.sin(a) * (34 + bob);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  ctx.fillStyle = hasGem ? 'rgba(127,255,170,0.95)' : 'rgba(127,212,255,0.95)';
+  ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -7); ctx.lineTo(-3, 0); ctx.lineTo(-7, 7);
+  ctx.closePath(); ctx.fill(); ctx.restore();
+  ctx.font = 'bold 11px Georgia'; ctx.textAlign = 'center';
+  ctx.fillStyle = hasGem ? '#7fffb0' : '#7fd4ff';
+  ctx.fillText(hasGem ? 'EXIT' : 'SAPPHIRE', x, y - 14);
+}
 function drawGuard(g) {
   const range = 235;
   const alert = g.alert;
@@ -450,6 +589,43 @@ function drawGemAndExit(t) {
   ctx.fillStyle = '#dff5e6'; ctx.font = 'italic 13px Georgia'; ctx.textAlign = 'center';
   ctx.fillText('garden door', ex, ey + 52);
 }
+function drawMinimap() {
+  const mx = 14, my = H - 126, mw = 168, mh = 112, sx = mw / W, sy = mh / H;
+  ctx.fillStyle = 'rgba(10,14,34,0.78)'; roundRect(mx, my, mw, mh, 9); ctx.fill();
+  ctx.strokeStyle = 'rgba(143,163,232,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = 'rgba(90,104,168,0.8)';
+  for (const r of L.walls) ctx.fillRect(mx + r[0] * sx, my + r[1] * sy, Math.max(2, r[2] * sx), Math.max(2, r[3] * sy));
+  ctx.strokeStyle = lasersOn ? 'rgba(255,90,70,0.95)' : 'rgba(127,212,168,0.7)'; ctx.lineWidth = 1.6;
+  for (const b of L.lasers) { ctx.beginPath();
+    ctx.moveTo(mx + b[0] * sx, my + b[1] * sy); ctx.lineTo(mx + b[2] * sx, my + b[3] * sy); ctx.stroke(); }
+  const dot = (x, y, c, r) => { ctx.fillStyle = c; ctx.beginPath();
+    ctx.arc(mx + x * sx, my + y * sy, r, 0, 7); ctx.fill(); };
+  if (!hasGem) dot(L.gem[0], L.gem[1], '#4db8ff', 4);
+  dot(L.exit[0], L.exit[1], '#7fffb0', 4);
+  dot(L.fuse[0], L.fuse[1], '#ffd97a', 3.5);
+  for (const g of guards) dot(g.x, g.y, g.alert > 0.55 ? '#ff5a46' : '#ffb450', 3.5);
+  dot(player.x, player.y, '#ffffff', 4);
+  ctx.strokeStyle = '#8fa3e8'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(mx + player.x * sx, my + player.y * sy, 6.5, 0, 7); ctx.stroke();
+  ctx.fillStyle = '#aebadd'; ctx.font = 'bold 10px Georgia'; ctx.textAlign = 'left';
+  ctx.fillText('MAP', mx + 8, my + 14);
+}
+function drawStatusPills() {
+  const pills = [];
+  pills.push(playerHidden ? ['HIDDEN', '#7fd4a8'] : ['SEEN!', '#ff5a46']);
+  if (player.sneak) pills.push(['SNEAK', '#aee6ff']);
+  if (hasGem) pills.push(['LOOTED', '#4db8ff']);
+  pills.push(lasersOn ? ['LASERS ARMED', '#ffb450'] : ['LASERS DISARMED', '#7fd4a8']);
+  let x = 14; const y = 74;
+  ctx.font = 'bold 12px Georgia'; ctx.textAlign = 'center';
+  for (const [label, color] of pills) {
+    const w = ctx.measureText(label).width + 22;
+    ctx.fillStyle = 'rgba(10,14,34,0.82)'; roundRect(x, y, w, 24, 12); ctx.fill();
+    ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.fillStyle = color; ctx.fillText(label, x + w / 2, y + 16);
+    x += w + 8;
+  }
+}
 function drawHUD() {
   ctx.fillStyle = 'rgba(10,14,34,0.72)'; roundRect(14, 12, 430, 54, 9); ctx.fill();
   ctx.strokeStyle = 'rgba(143,163,232,0.45)'; ctx.lineWidth = 1; ctx.stroke();
@@ -477,13 +653,15 @@ function drawHUD() {
   ctx.fillText(`⏳ ${mm}:${String(ss).padStart(2, '0')}`, W / 2, 36);
   ctx.fillStyle = 'rgba(10,14,34,0.6)'; roundRect(W / 2 - 320, H - 34, 640, 24, 8); ctx.fill();
   ctx.fillStyle = '#aebadd'; ctx.font = '13px Georgia';
-  ctx.fillText('WASD / arrows move   ·   SHIFT sneak (quiet, harder to see)   ·   CLICK toss a pebble   ·   R restart', W / 2, H - 18);
+  drawStatusPills(); drawMinimap();
+  ctx.textAlign = 'center';
+  ctx.fillText('WASD move  ·  SHIFT sneak  ·  CLICK pebble  ·  E cut fuse  ·  R restart', W / 2, H - 18);
   if (msgT > 0 && msg) {
     ctx.fillStyle = 'rgba(10,14,34,0.78)';
     const wdt = ctx.measureText(msg).width + 90;
-    roundRect(W / 2 - wdt / 2, 78, wdt, 34, 9); ctx.fill();
+    roundRect(W / 2 - wdt / 2, 106, wdt, 34, 9); ctx.fill();
     ctx.fillStyle = '#f0e6c4'; ctx.font = 'italic 16px Georgia';
-    ctx.fillText(msg, W / 2, 100);
+    ctx.fillText(msg, W / 2, 128);
   }
 }
 function drawLighting(t) {
@@ -529,7 +707,8 @@ function vignette() {
 function drawScene(t) {
   ctx.save();
   if (shake > 0) { ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake); shake *= 0.88; }
-  drawFloor(); drawPaintings(); drawGemAndExit(t);
+  drawFloor(); drawPaintings(); drawLasersAndFuse(t); drawGemAndExit(t);
+  drawLastKnownMarkers();
   for (const p of pebbles) {
     if (p.flying) {
       ctx.fillStyle = '#cfd6f2';
@@ -542,7 +721,7 @@ function drawScene(t) {
   }
   for (const g of guards) drawGuard(g);
   drawWallsAndCrates();
-  drawPlayer();
+  drawPlayer(); drawObjectiveArrow(t);
   drawLighting(t);
   drawRipples();
   for (const p of particles) {
@@ -578,6 +757,7 @@ function draw(t) {
       '👮  Flashlight cones see you. Crates and walls hide you.',
       '🤫  Hold SHIFT to sneak: quieter, and harder to spot.',
       '🪨  CLICK to toss a pebble and pull a guard away.',
+      '⚡  Red laser tripwires guard the sapphire — cut the fuse box (E).',
       '👁  If the eye fills, the alarm ends the night.',
     ], 'Press ENTER or click to begin the heist');
   } else if (mode === 'caught') {
@@ -592,13 +772,15 @@ function draw(t) {
       `Next: ${LEVELS[levelIdx + 1].name}.`,
     ], 'Press ENTER to slip into the next hall');
   } else if (mode === 'win') {
+    const rank = stats.peakSeen < 0.35 ? 'S — GHOST' : stats.peakSeen < 0.7 ? 'A — SHADOW' : 'B — CAT BURGLAR';
     panel('💎 The Perfect Heist', [
       'Three halls, one sapphire, zero alarms.',
       'By dawn the museum will swear the gem simply… vanished.',
       '',
-      '🏆  GHOST RANK — S   ·   never seen, never heard',
-      '🌙  Thank you for playing Moonlit Museum.',
-    ], 'Press ENTER to heist again');
+      `🏆  RANK ${rank}   ·   time ${Math.floor(stats.totalTime / 60)}:${String(Math.floor(stats.totalTime % 60)).padStart(2, '0')}`,
+      `🪨  pebbles tossed ${stats.pebbles}   ·   ⚡ fuse boxes cut ${stats.disarmed}`,
+      `👁  peak suspicion ${Math.round(stats.peakSeen * 100)}% — so close, yet unseen`,
+    ], '▶  PLAY AGAIN — press ENTER');
   }
 }
 
@@ -624,10 +806,11 @@ cv.addEventListener('click', () => {
     mouse.x = player.x + (mouse.x - player.x) * s;
     mouse.y = player.y + (mouse.y - player.y) * s;
   }
+  stats.pebbles++;
   pebbles.push({ x0: player.x, y0: player.y, x1: mouse.x, y1: mouse.y, x: player.x, y: player.y, t: 0, flying: true, ring: 0 });
 });
 function advance() {
-  if (mode === 'title') { loadLevel(0); mode = 'play'; }
+  if (mode === 'title') { stats = { pebbles: 0, peakSeen: 0, totalTime: 0, disarmed: 0 }; loadLevel(0); mode = 'play'; }
   else if (mode === 'levelclear') { loadLevel(levelIdx + 1); mode = 'play'; }
   else if (mode === 'win') { loadLevel(0); mode = 'title'; }
   else if (mode === 'caught') { loadLevel(levelIdx); mode = 'play'; }
@@ -646,7 +829,8 @@ function frame(now) {
       else { g.x += Math.cos(g.angle) * g.speed * dt; g.y += Math.sin(g.angle) * g.speed * dt; }
     }
     updateParticles(dt);
-  } else update(dt);
+  } else if (SHOT) updateParticles(dt); // frozen staged pose for screenshots
+  else update(dt);
   draw(now / 1000);
   requestAnimationFrame(frame);
 }
